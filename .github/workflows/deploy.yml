@@ -1,0 +1,25 @@
+name: Capstone 05 Docker Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: |
+          docker build \
+            --build-arg GIT_SHA="$GITHUB_SHA" \
+            -t cap05-employee-ops-app:${{ github.sha }} .
+
+      - name: Confirm image exists
+        run: |
+          docker image inspect cap05-employee-ops-app:${{ github.sha }}
