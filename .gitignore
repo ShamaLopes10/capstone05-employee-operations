@@ -1,0 +1,28 @@
+# Secrets and credentials
+*key*.json
+old-key.json
+new-key.json
+token-key.json
+*.pem
+*.key
+.env
+.env.*
+.aws/
+
+# Terraform state and generated files
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+*.tfvars.json
+crash.log
+crash.*.log
+*.tf.bak
+*.bak
+rotate_key.zip
+
+# Local outputs
+out.json
+__pycache__/
+*.pyc
