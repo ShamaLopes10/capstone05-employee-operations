@@ -1,25 +1,46 @@
-name: Capstone 05 Docker Build
+name: Capstone 05 CI - Docker Build and ECR Push
 
 on:
   workflow_dispatch:
 
 permissions:
+  id-token: write
   contents: read
 
 jobs:
-  build:
+  build-and-push:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Build Docker image
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::457553344094:role/cap05-employee-ops-github-deployer
+          aws-region: eu-west-3
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push Docker image
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          REPOSITORY: cap05-employee-ops-app
+          IMAGE_TAG: ${{ github.sha }}
         run: |
           docker build \
             --build-arg GIT_SHA="$GITHUB_SHA" \
-            -t cap05-employee-ops-app:${{ github.sha }} .
+            -t "$REGISTRY/$REPOSITORY:$IMAGE_TAG" .
 
-      - name: Confirm image exists
+          docker push "$REGISTRY/$REPOSITORY:$IMAGE_TAG"
+
+      - name: Verify image in ECR
         run: |
-          docker image inspect cap05-employee-ops-app:${{ github.sha }}
+          aws ecr describe-images \
+            --repository-name cap05-employee-ops-app \
+            --image-ids imageTag=${{ github.sha }} \
+            --region eu-west-3 \
+            --query 'imageDetails[0].[imageDigest,imagePushedAt]'
