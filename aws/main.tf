@@ -676,6 +676,11 @@ resource "aws_ecs_service" "app" {
 
   launch_type = "FARGATE"
 
+  deployment_circuit_breaker {
+    enable   = true
+    rollback = true
+  }
+
   network_configuration {
     subnets = aws_subnet.private[*].id
 
