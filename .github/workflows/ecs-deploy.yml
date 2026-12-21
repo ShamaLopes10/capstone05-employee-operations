@@ -1,0 +1,104 @@
+name: Capstone 05 ECS Deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Git commit SHA of the image already pushed to ECR"
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: cap05-ecs-deployment
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::457553344094:role/cap05-employee-ops-github-deployer
+          aws-region: eu-west-3
+
+      - name: Get image digest from ECR
+        id: image
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+        run: |
+          DIGEST=$(aws ecr describe-images \
+            --repository-name cap05-employee-ops-app \
+            --image-ids imageTag="$IMAGE_TAG" \
+            --query 'imageDetails[0].imageDigest' \
+            --output text)
+
+          test -n "$DIGEST"
+          test "$DIGEST" != "None"
+
+          IMAGE="457553344094.dkr.ecr.eu-west-3.amazonaws.com/cap05-employee-ops-app@$DIGEST"
+
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare new ECS task definition
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+        run: |
+          CURRENT=$(aws ecs describe-services \
+            --cluster cap05-employee-ops-cluster \
+            --services cap05-employee-ops-service \
+            --query 'services[0].taskDefinition' \
+            --output text)
+
+          aws ecs describe-task-definition \
+            --task-definition "$CURRENT" \
+            --query taskDefinition > current-task.json
+
+          jq --arg IMAGE "$IMAGE" '
+            del(
+              .taskDefinitionArn,
+              .revision,
+              .status,
+              .requiresAttributes,
+              .compatibilities,
+              .registeredAt,
+              .registeredBy,
+              .deregisteredAt
+            )
+            | (.containerDefinitions[] | select(.name == "app") | .image) = $IMAGE
+          ' current-task.json > new-task.json
+
+      - name: Deploy to ECS
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: new-task.json
+          service: cap05-employee-ops-service
+          cluster: cap05-employee-ops-cluster
+          wait-for-service-stability: true
+
+      - name: Verify ECS deployment
+        env:
+          EXPECTED_IMAGE: ${{ steps.image.outputs.image }}
+        run: |
+          TASK=$(aws ecs describe-services \
+            --cluster cap05-employee-ops-cluster \
+            --services cap05-employee-ops-service \
+            --query 'services[0].taskDefinition' \
+            --output text)
+
+          ACTUAL_IMAGE=$(aws ecs describe-task-definition \
+            --task-definition "$TASK" \
+            --query 'taskDefinition.containerDefinitions[0].image' \
+            --output text)
+
+          test "$ACTUAL_IMAGE" = "$EXPECTED_IMAGE"
+
+          aws ecs describe-services \
+            --cluster cap05-employee-ops-cluster \
+            --services cap05-employee-ops-service \
+            --query 'services[0].[runningCount,desiredCount,status]'
